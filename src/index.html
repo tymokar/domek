@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f2eae3" />
+    <meta name="apple-mobile-web-app-title" content="Domek" />
+    <script>
+      const manifestLink = document.createElement("link");
+      manifestLink.rel = "manifest";
+      manifestLink.href = "/pwa/manifest.webmanifest";
+      document.head.append(manifestLink);
+    </script>
+    <link rel="apple-touch-icon" sizes="180x180" href="./pwa/icons/apple-touch-icon.png" />
+    <title>Domek</title>
+    <script type="module" src="./client/frontend.tsx"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
