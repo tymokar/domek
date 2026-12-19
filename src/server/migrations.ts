@@ -98,6 +98,12 @@ export function migrateDatabase(db: Database) {
       db.run("ALTER TABLE expenses ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
       db.run("ALTER TABLE recurring_expenses ADD COLUMN version INTEGER NOT NULL DEFAULT 1");
     },
+    () => {
+      db.run("CREATE INDEX IF NOT EXISTS expenses_date_stats ON expenses(date, category_id, amount_cents, paid_by)");
+      db.run("CREATE INDEX IF NOT EXISTS recurring_expenses_active_due ON recurring_expenses(next_date, id) WHERE active = 1");
+      db.run("CREATE INDEX IF NOT EXISTS recurring_occurrences_due_order ON recurring_occurrences(date, recurring_expense_id) WHERE generated = 0");
+      db.run("CREATE INDEX IF NOT EXISTS settlements_confirmed_order ON settlements(confirmed_at DESC, id ASC) WHERE confirmed_at IS NOT NULL");
+    },
   ];
 
   db.transaction(() => {

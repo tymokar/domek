@@ -1,17 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./index.css";
 import type { User } from "@/shared/types";
 import { getUsers } from "./features/users";
+import { getDashboard } from "./features/dashboard";
+import { getPendingSettlement } from "./features/settlements";
 import { SetupNotice } from "./features/SetupNotice";
 import { UserPicker } from "./features/UserPicker";
 import { AppShell } from "./layout/AppShell";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router";
 import { useDataEvents } from "./lib/useDataEvents";
 import { Button } from "./components/Button";
 import { Card } from "./components/Card";
 
 export function App() {
   const { status, retry } = useDataEvents();
+  const queryClient = useQueryClient();
+  const { pathname } = useLocation();
 
   const [selectedUserID, setSelectedUserID] = useState<number | null>(() => {
     try {
@@ -21,6 +26,24 @@ export function App() {
       return null;
     }
   });
+
+  // Prefetch the active route's gate query in parallel with /api/users to eliminate the initial waterfall.
+  useEffect(() => {
+    if (selectedUserID === null) return;
+    if (pathname === "/" || pathname === "/wydatki") {
+      void queryClient.prefetchQuery({
+        queryKey: ["dashboard"],
+        queryFn: getDashboard,
+        staleTime: 30_000,
+      });
+    } else if (pathname === "/cykliczne" || pathname === "/wiecej/historia") {
+      void queryClient.prefetchQuery({
+        queryKey: ["pending-settlement"],
+        queryFn: getPendingSettlement,
+        staleTime: 30_000,
+      });
+    }
+  }, [queryClient, pathname, selectedUserID]);
 
   function selectUser(user: User) {
     try {
@@ -33,7 +56,7 @@ export function App() {
     data: users,
     isPending,
     error,
-  } = useQuery({ queryKey: ["users"], queryFn: getUsers });
+  } = useQuery({ queryKey: ["users"], queryFn: getUsers, staleTime: Infinity });
 
   if (status === "disconnected") {
     return (

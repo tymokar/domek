@@ -1,9 +1,24 @@
+export type DataChangeScope = "expenses" | "recurring" | "settlements" | "all";
+
 const clients = new Set<(message: string) => void>();
 const encoder = new TextEncoder();
+const HEARTBEAT_INTERVAL_MS = 25_000;
 
-export function broadcastDataChanged() {
+let dataVersion = 1;
+
+export function broadcastDataChanged(
+  scope: DataChangeScope = "all",
+  originClientId?: string | null,
+) {
+  dataVersion += 1;
+  const payload = JSON.stringify({
+    version: dataVersion,
+    scope,
+    ...(originClientId ? { origin: originClientId } : {}),
+  });
+  const message = `event: data-changed\ndata: ${payload}\n\n`;
   for (const send of clients) {
-    send("event: data-changed\ndata: {}\n\n");
+    send(message);
   }
 }
 
@@ -42,8 +57,8 @@ export function createEventStream(req: Request): Response {
 
       clients.add(send);
       req.signal.addEventListener("abort", cleanup, { once: true });
-      ping = setInterval(() => send("event: heartbeat\ndata: {}\n\n"), 3_000);
-      send(": connected\n\n");
+      ping = setInterval(() => send("event: heartbeat\ndata: {}\n\n"), HEARTBEAT_INTERVAL_MS);
+      send(`event: connected\ndata: ${JSON.stringify({ version: dataVersion })}\n\n`);
     },
     cancel() {
       cleanup();

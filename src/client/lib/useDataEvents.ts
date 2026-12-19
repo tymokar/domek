@@ -1,10 +1,63 @@
 import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { clientId } from "./api";
 
-const connectionTimeout = 8_000;
+const connectionTimeout = 40_000;
 const connectingIndicatorDelay = 1_000;
 const offlineDisconnectDelay = 3_000;
 type ConnectionStatus = "connected" | "connecting" | "disconnected";
+type DataChangeScope = "expenses" | "recurring" | "settlements" | "all";
+
+type EventPayload = {
+  version?: number;
+  scope?: DataChangeScope;
+  origin?: string;
+};
+
+function parsePayload(raw: string): EventPayload {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null) {
+      return parsed as EventPayload;
+    }
+  } catch {}
+  return {};
+}
+
+function invalidateForScope(queryClient: QueryClient, scope: DataChangeScope) {
+  const keys: string[][] = [];
+  switch (scope) {
+    case "expenses":
+      keys.push(["dashboard"], ["expense-stats"]);
+      break;
+    case "recurring":
+      keys.push(["recurring-expenses"], ["dashboard"], ["expense-stats"]);
+      break;
+    case "settlements":
+      keys.push(
+        ["dashboard"],
+        ["pending-settlement"],
+        ["settlements"],
+        ["settlement-expenses"],
+        ["recurring-expenses"],
+        ["expense-stats"],
+      );
+      break;
+    case "all":
+      keys.push(
+        ["dashboard"],
+        ["pending-settlement"],
+        ["recurring-expenses"],
+        ["settlements"],
+        ["settlement-expenses"],
+        ["expense-stats"],
+      );
+      break;
+  }
+  for (const queryKey of keys) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
 
 export function useDataEvents() {
   const queryClient = useQueryClient();
@@ -16,6 +69,7 @@ export function useDataEvents() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let indicatorTimer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let lastSeenVersion: number | null = null;
 
     function stop() {
       clearTimeout(timer);
@@ -67,17 +121,38 @@ export function useDataEvents() {
         timer = setTimeout(failed, connectionTimeout);
       }
 
-      function refresh() {
-        if (events !== source) return;
+      function markConnected() {
         clearTimeout(indicatorTimer);
         failures = 0;
         setStatus("connected");
         expectMessage();
-        void queryClient.invalidateQueries();
       }
 
-      source.addEventListener("open", refresh);
-      source.addEventListener("data-changed", refresh);
+      source.addEventListener("connected", (event) => {
+        if (events !== source) return;
+        markConnected();
+        const { version } = parsePayload((event as MessageEvent<string>).data);
+        if (typeof version === "number") {
+          const changedWhileAway = lastSeenVersion !== null && version !== lastSeenVersion;
+          lastSeenVersion = version;
+          if (changedWhileAway) {
+            invalidateForScope(queryClient, "all");
+          }
+        }
+      });
+
+      source.addEventListener("data-changed", (event) => {
+        if (events !== source) return;
+        markConnected();
+        const { version, scope = "all", origin } = parsePayload((event as MessageEvent<string>).data);
+        if (typeof version === "number") {
+          lastSeenVersion = version;
+        }
+        // The originating tab already invalidated its affected queries in mutation onSuccess.
+        if (origin === clientId) return;
+        invalidateForScope(queryClient, scope);
+      });
+
       source.addEventListener("heartbeat", () => {
         if (events === source) expectMessage();
       });

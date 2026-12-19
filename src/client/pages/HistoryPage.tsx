@@ -2,21 +2,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deleteSettlement, getSettlements } from "../features/settlements";
 import { SettlementCard } from "../features/SettlementCard";
 import { ArrowLeft } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "react-hot-toast";
 import { Link } from "react-router";
 
 export function HistoryPage(props: { currentUserId: number }) {
-  const [expandedIds, setExpandedIds] = useState<number[]>([]);
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(() => new Set());
   const queryClient = useQueryClient();
 
-  function toggleSettlement(id: number) {
-    setExpandedIds((current) =>
-      current.includes(id)
-        ? current.filter((expandedId) => expandedId !== id)
-        : [...current, id],
-    );
-  }
+  const toggleSettlement = useCallback((id: number) => {
+    setExpandedIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const removeSettlement = useMutation({
     mutationFn: deleteSettlement,
@@ -30,10 +31,10 @@ export function HistoryPage(props: { currentUserId: number }) {
     onError: (error) => toast.error(error.message),
   });
 
-  function handleRemove(id: number) {
+  const handleRemove = useCallback((id: number) => {
     if (removeSettlement.isPending) return;
     removeSettlement.mutate(id);
-  }
+  }, [removeSettlement]);
 
   const settlementsQuery = useQuery({
     queryKey: ["settlements"],
@@ -76,10 +77,10 @@ export function HistoryPage(props: { currentUserId: number }) {
             key={s.id}
             settlement={s}
             currentUserId={props.currentUserId}
-            expanded={expandedIds.includes(s.id)}
+            expanded={expandedIds.has(s.id)}
             onRemove={handleRemove}
             isPending={removeSettlement.isPending}
-            onToggle={() => toggleSettlement(s.id)}
+            onToggle={toggleSettlement}
           />
         ))}
       </div>

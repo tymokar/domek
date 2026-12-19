@@ -8,7 +8,13 @@ import { initializeTheme } from "./lib/theme";
 
 initializeTheme();
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 const elem = document.getElementById("root")!;
 const app = (
   <StrictMode>

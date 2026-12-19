@@ -112,7 +112,7 @@ export function addSettlement(input: unknown) {
     db.query(
       "UPDATE expenses SET settlement_id = ? WHERE settlement_id IS NULL",
     ).run(createdSettlement.id);
-  })();
+  }).immediate();
 }
 
 export function getPending(): Settlement | null {
@@ -152,7 +152,7 @@ export function confirmSettlement(id: number, input: unknown) {
     db.query(
       "UPDATE settlements SET confirmed_at = CURRENT_TIMESTAMP WHERE id = ?",
     ).run(id);
-  })();
+  }).immediate();
 }
 
 function parseCancellation(input: unknown): CancelSettlement {
@@ -204,10 +204,40 @@ export function cancelSettlement(id: number, input: unknown) {
       "UPDATE expenses SET settlement_id = NULL WHERE settlement_id = ?",
     ).run(id);
     db.query("DELETE FROM settlements WHERE id = ?").run(id);
-  })();
+  }).immediate();
 }
 
-export function getSettlements() {
+export function getSettlements(limit?: number) {
+  if (limit !== undefined) {
+    if (!Number.isSafeInteger(limit) || limit <= 0) {
+      throw new ValidationError("Niepoprawny limit rozliczeń.");
+    }
+    return db
+      .query<SettlementSummary, [number]>(
+        `
+        WITH latest AS (
+          SELECT s.*
+          FROM settlements s
+          WHERE s.confirmed_at IS NOT NULL
+            AND EXISTS (SELECT 1 FROM expenses e WHERE e.settlement_id = s.id)
+          ORDER BY s.confirmed_at DESC, s.id ASC
+          LIMIT ?
+        )
+        SELECT
+          s.*,
+          u.name AS requested_by_name,
+          MIN(e.date) AS first_expense_date,
+          MAX(e.date) AS last_expense_date,
+          COUNT(e.id) AS expense_count
+        FROM latest s
+        JOIN expenses e ON e.settlement_id = s.id
+        JOIN users u ON u.id = s.requested_by
+        GROUP BY s.id
+        ORDER BY s.confirmed_at DESC, s.id ASC
+      `,
+      )
+      .all(limit);
+  }
   const rows = db
     .query<SettlementSummary, []>(
       `
@@ -244,5 +274,5 @@ export function deleteSettlement(id: number): boolean {
     db.query(`DELETE FROM expenses WHERE settlement_id = ? `).run(id);
     const result = db.query("DELETE FROM settlements WHERE id = ?").run(id);
     return result.changes > 0;
-  })();
+  }).immediate();
 }

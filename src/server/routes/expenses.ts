@@ -1,6 +1,8 @@
 import {
   ConflictError,
   type Expense,
+  type ExpenseShare,
+  type ExpenseWithShares,
   ValidationError,
 } from "../../shared/types";
 import { db } from "../db";
@@ -33,14 +35,15 @@ export function getExpenses() {
 
 export function addExpense(input: unknown) {
   const expense = parseExpense(input);
-  return db.transaction(() => {
+  const result = db.transaction(() => {
     checkPendingSettlement();
     if (expense.repeat_monthly) {
       createRecurringExpense(expense);
     } else {
       insertExpense(expense);
     }
-  })();
+  }).immediate();
+  return result;
 }
 
 export function updateExpense(id: number, input: unknown): boolean {
@@ -73,6 +76,22 @@ export function updateExpense(id: number, input: unknown): boolean {
   }).immediate();
 }
 
+export function getExpenseById(id: number): ExpenseWithShares | null {
+  return db.transaction(() => {
+    const row = db.query<Expense, [number]>(
+      `SELECT expenses.*, users.name AS paid_by_name, categories.name AS category_name
+       FROM expenses JOIN users ON expenses.paid_by = users.id
+       LEFT JOIN categories ON categories.id = expenses.category_id
+       WHERE expenses.id = ? AND expenses.settlement_id IS NULL`,
+    ).get(id);
+    if (!row) return null;
+    const shares = db.query<ExpenseShare, [number]>(
+      "SELECT expense_id, user_id, amount_cents FROM expense_shares WHERE expense_id = ?",
+    ).all(id);
+    return { ...row, shares };
+  })();
+}
+
 export function deleteExpense(id: number): boolean {
   return db.transaction(() => {
     checkPendingSettlement();
@@ -84,5 +103,5 @@ export function deleteExpense(id: number): boolean {
       throw new ValidationError("Nie można usunąć wydatku należącego do rozliczenia.");
     }
     return db.query("DELETE FROM expenses WHERE id = ? AND settlement_id IS NULL").run(id).changes > 0;
-  })();
+  }).immediate();
 }

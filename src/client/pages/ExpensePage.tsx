@@ -2,14 +2,18 @@ import { Button } from "@/client/components/Button";
 import { BalanceSummary } from "@/client/features/BalanceSummary";
 import { deleteExpense } from "@/client/features/expenses/api";
 import { ExpenseCard } from "@/client/features/expenses/ExpenseCard";
-import { ExpenseDialog, type ExpenseDialogTarget } from "@/client/features/expenses/ExpenseDialog";
-import type { Dashboard, User } from "@/shared/types";
+import type { ExpenseDialogTarget } from "@/client/features/expenses/ExpenseDialog";
+import type { Dashboard, ExpenseWithShares, User } from "@/shared/types";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import { useOutletContext } from "react-router";
 import { toast } from "react-hot-toast";
 import { createSettlement } from "../features/settlements";
+
+const ExpenseDialog = lazy(() =>
+  import("@/client/features/expenses/ExpenseDialog").then((m) => ({ default: m.ExpenseDialog })),
+);
 
 export function ExpensePage(props: { currentUser: User; otherUser: User }) {
   const queryClient = useQueryClient();
@@ -59,10 +63,14 @@ export function ExpensePage(props: { currentUser: User; otherUser: User }) {
     });
   }
 
-  function handleRemove(id: number) {
+  const handleEdit = useCallback((expense: ExpenseWithShares) => {
+    setExpenseDialog({ mode: "edit", expense });
+  }, []);
+
+  const handleRemove = useCallback((id: number) => {
     if (removeExpense.isPending) return;
     removeExpense.mutate(id);
-  }
+  }, [removeExpense]);
 
   if (!userBalance) {
     return (
@@ -83,11 +91,13 @@ export function ExpensePage(props: { currentUser: User; otherUser: User }) {
         Dodaj wydatek
       </Button>
       {expenseDialog && (
-        <ExpenseDialog
-          target={expenseDialog}
-          users={[props.currentUser, props.otherUser]}
-          onClose={() => setExpenseDialog(null)}
-        />
+        <Suspense fallback={null}>
+          <ExpenseDialog
+            target={expenseDialog}
+            users={[props.currentUser, props.otherUser]}
+            onClose={() => setExpenseDialog(null)}
+          />
+        </Suspense>
       )}
       {error && (
         <p className="status-message status-error shrink-0" role="alert">
@@ -112,7 +122,7 @@ export function ExpensePage(props: { currentUser: User; otherUser: User }) {
                 key={expense.id}
                 expense={expense}
                 currentUserId={props.currentUser.id}
-                onEdit={() => setExpenseDialog({ mode: "edit", expense })}
+                onEdit={handleEdit}
                 onRemove={handleRemove}
                 isPending={removeExpense.isPending}
               />
