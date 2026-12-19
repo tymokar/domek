@@ -132,19 +132,19 @@ export function parseExpense(input: unknown): CreateExpenseRequest {
 }
 
 export function validateExpenseUsers(expense: Pick<ExpenseDetails, "paid_by" | "shares">): void {
-  const payingUser = db
-    .query("SELECT id, name FROM users WHERE id = ?")
-    .get(expense.paid_by);
-  if (!payingUser)
+  const [firstShare, secondShare] = expense.shares;
+  const ids = new Set([expense.paid_by, firstShare.user_id, secondShare.user_id]);
+  const rows = db
+    .query<{ id: number }, [number, number, number]>(
+      "SELECT id FROM users WHERE id IN (?, ?, ?)",
+    )
+    .all(expense.paid_by, firstShare.user_id, secondShare.user_id);
+  const found = new Set(rows.map((row) => row.id));
+  if (!found.has(expense.paid_by)) {
     throw new ValidationError("Wybrana osoba płacąca nie istnieje.");
-  for (const share of expense.shares) {
-    const user = db
-      .query("SELECT id FROM users WHERE id = ?")
-      .get(share.user_id);
-
-    if (!user) {
-      throw new ValidationError("Użytkownik udziału nie istnieje");
-    }
+  }
+  if (found.size !== ids.size) {
+    throw new ValidationError("Użytkownik udziału nie istnieje");
   }
 }
 
@@ -154,9 +154,7 @@ export function validateExpenseCategory(categoryId: number | null): void {
   }
 }
 
-export function insertExpense(expense: DatedExpenseDetails): number {
-  validateExpenseUsers(expense);
-  validateExpenseCategory(expense.category_id);
+export function insertExpenseRow(expense: DatedExpenseDetails): number {
   const createdExpense = db
     .query<{ id: number }, [number, number, string, string, number | null]>(
       `INSERT INTO expenses(paid_by, amount_cents, title, date, category_id)
@@ -172,6 +170,12 @@ export function insertExpense(expense: DatedExpenseDetails): number {
     )!;
   insertExpenseShares(createdExpense.id, expense.shares);
   return createdExpense.id;
+}
+
+export function insertExpense(expense: DatedExpenseDetails): number {
+  validateExpenseUsers(expense);
+  validateExpenseCategory(expense.category_id);
+  return insertExpenseRow(expense);
 }
 
 export function insertExpenseShares(expenseId: number, [firstShare, secondShare]: ExpenseDetails["shares"]): void {

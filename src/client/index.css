@@ -503,6 +503,11 @@
     row-gap: .5rem;
   }
 
+  .expense-card:not(.settlement-card) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 96px;
+  }
+
   .expense-card[data-read-only="true"] {
     grid-template-columns: 2rem auto minmax(0, 1fr);
     grid-template-areas:

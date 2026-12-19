@@ -2,7 +2,7 @@ import { serve } from "bun";
 import index from "../index.html";
 import { getUsers } from "./routes/users";
 import { getCategories } from "./routes/categories";
-import { addExpense, deleteExpense, getExpenses, updateExpense } from "./routes/expenses";
+import { addExpense, deleteExpense, getExpenseById, getExpenses, updateExpense } from "./routes/expenses";
 import { handleApi, readJson } from "./http";
 import { getBalances } from "./routes/balances";
 import { getDashboard } from "./routes/dashboard";
@@ -25,6 +25,7 @@ import {
   updateRecurringExpense,
   deleteRecurringExpense,
   synchronizeRecurringExpenses,
+  invalidateRecurringScheduleCache,
 } from "./routes/recurring-expenses";
 
 function runRecurringExpenses() {
@@ -45,9 +46,18 @@ const server = serve({
       Bun.file(new URL("../pwa/manifest.webmanifest", import.meta.url)),
       { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } },
     ),
-    "/pwa/icons/icon-192.png": new Response(Bun.file(new URL("../pwa/icons/icon-192.png", import.meta.url))),
-    "/pwa/icons/icon-512.png": new Response(Bun.file(new URL("../pwa/icons/icon-512.png", import.meta.url))),
-    "/pwa/icons/apple-touch-icon.png": new Response(Bun.file(new URL("../pwa/icons/apple-touch-icon.png", import.meta.url))),
+    "/pwa/icons/icon-192.png": new Response(
+      Bun.file(new URL("../pwa/icons/icon-192.png", import.meta.url)),
+      { headers: { "Cache-Control": "public, max-age=86400" } },
+    ),
+    "/pwa/icons/icon-512.png": new Response(
+      Bun.file(new URL("../pwa/icons/icon-512.png", import.meta.url)),
+      { headers: { "Cache-Control": "public, max-age=86400" } },
+    ),
+    "/pwa/icons/apple-touch-icon.png": new Response(
+      Bun.file(new URL("../pwa/icons/apple-touch-icon.png", import.meta.url)),
+      { headers: { "Cache-Control": "public, max-age=86400" } },
+    ),
     "/service-worker.js": new Response(
       Bun.file(new URL("../service-worker.js", import.meta.url)),
       { headers: { "Content-Type": "text/javascript", "Cache-Control": "no-cache" } },
@@ -114,13 +124,26 @@ const server = serve({
         return handleApi(async () => {
           const payload = await readJson(req);
           addExpense(payload);
-          broadcastDataChanged();
+          broadcastDataChanged("expenses", req.headers.get("X-Client-Id"));
           return Response.json(null, { status: 201 });
         }, "Wystąpił błąd. Spróbuj ponownie.");
       },
     },
 
     "/api/expenses/:id": {
+      GET(req) {
+        const id = Number(req.params.id);
+        if (!Number.isSafeInteger(id) || id <= 0) {
+          return Response.json({ error: "Niepoprawne ID wydatku." }, { status: 400 });
+        }
+        return handleApi(() => {
+          const expense = getExpenseById(id);
+          if (!expense) {
+            return Response.json({ error: "Wydatek nie istnieje." }, { status: 404 });
+          }
+          return Response.json(expense);
+        }, "Nie można pobrać wydatku.");
+      },
       async PATCH(req) {
         const rejected = validateMutationRequest(req);
         if (rejected) return rejected;
@@ -130,7 +153,7 @@ const server = serve({
           if (!updateExpense(id, await readJson(req))) {
             return Response.json({ error: "Wydatek nie istnieje." }, { status: 404 });
           }
-          broadcastDataChanged();
+          broadcastDataChanged("expenses", req.headers.get("X-Client-Id"));
           return new Response(null, { status: 204 });
         });
       },
@@ -152,7 +175,7 @@ const server = serve({
               { status: 404 },
             );
           }
-          broadcastDataChanged();
+          broadcastDataChanged("expenses", req.headers.get("X-Client-Id"));
           return new Response(null, { status: 204 });
         }, "Wystąpił błąd. Spróbuj ponownie.");
       },
@@ -173,7 +196,7 @@ const server = serve({
           if (!Number.isSafeInteger(id) || id <= 0) return Response.json({ error: "Niepoprawne ID cyklu." }, { status: 400 });
           const updated = updateRecurringExpense(id, await readJson(req));
           if (!updated) return Response.json({ error: "Cykl nie istnieje." }, { status: 404 });
-          broadcastDataChanged();
+          broadcastDataChanged("recurring", req.headers.get("X-Client-Id"));
           return new Response(null, { status: 204 });
         });
       },
@@ -184,7 +207,7 @@ const server = serve({
           const id = Number(req.params.id);
           if (!Number.isSafeInteger(id) || id <= 0) return Response.json({ error: "Niepoprawne ID cyklu." }, { status: 400 });
           if (!deleteRecurringExpense(id)) return Response.json({ error: "Cykl nie istnieje." }, { status: 404 });
-          broadcastDataChanged();
+          broadcastDataChanged("recurring", req.headers.get("X-Client-Id"));
           return new Response(null, { status: 204 });
         });
       },
@@ -192,7 +215,10 @@ const server = serve({
 
     "/api/categories": {
       GET() {
-        return handleApi(() => Response.json(getCategories()), "Nie można pobrać kategorii.");
+        return handleApi(
+          () => Response.json(getCategories(), { headers: { "Cache-Control": "private, max-age=3600" } }),
+          "Nie można pobrać kategorii.",
+        );
       },
     },
 
@@ -213,9 +239,11 @@ const server = serve({
     },
 
     "/api/settlements": {
-      GET() {
+      GET(req) {
         return handleApi(() => {
-          return Response.json(getSettlements());
+          const limitParam = new URL(req.url).searchParams.get("limit");
+          const limit = limitParam === null ? undefined : Number(limitParam);
+          return Response.json(getSettlements(limit));
         }, "Nie można pobrać historii rozliczeń.");
       },
       async POST(req) {
@@ -225,7 +253,7 @@ const server = serve({
           const payload = await readJson(req);
           synchronizeRecurringExpenses();
           addSettlement(payload);
-          broadcastDataChanged();
+          broadcastDataChanged("settlements", req.headers.get("X-Client-Id"));
           return Response.json(null, { status: 201 });
         }, "Wystąpił błąd. Spróbuj ponownie.");
       },
@@ -258,7 +286,8 @@ const server = serve({
         return handleApi(async () => {
           const payload = await readJson(req);
           cancelSettlement(Number(req.params.id), payload);
-          broadcastDataChanged();
+          broadcastDataChanged("settlements", req.headers.get("X-Client-Id"));
+          invalidateRecurringScheduleCache();
           runRecurringExpenses();
           return new Response(null, { status: 204 });
         }, "Wystąpił błąd. Spróbuj ponownie.");
@@ -283,7 +312,7 @@ const server = serve({
               { status: 404 },
             );
           }
-          broadcastDataChanged();
+          broadcastDataChanged("settlements", req.headers.get("X-Client-Id"));
           return new Response(null, { status: 204 });
         }, "Wystąpił błąd. Spróbuj ponownie.");
       },
@@ -295,7 +324,8 @@ const server = serve({
         return handleApi(async () => {
           const payload = await readJson(req);
           confirmSettlement(Number(req.params.id), payload);
-          broadcastDataChanged();
+          broadcastDataChanged("settlements", req.headers.get("X-Client-Id"));
+          invalidateRecurringScheduleCache();
           runRecurringExpenses();
           return Response.json(null, { status: 201 });
         }, "Wystąpił błąd. Spróbuj ponownie.");

@@ -1,10 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { RecurringExpense, User } from "@/shared/types";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { toast } from "react-hot-toast";
-import { ExpenseDialog } from "../features/expenses/ExpenseDialog";
 import { RecurringExpenseCard } from "../features/expenses/RecurringExpenseCard";
 import { deleteRecurringExpense, getRecurringExpenses, setRecurringExpenseActive } from "../features/expenses/recurring-api";
+
+const ExpenseDialog = lazy(() =>
+  import("../features/expenses/ExpenseDialog").then((m) => ({ default: m.ExpenseDialog })),
+);
 
 export function RecurringExpensesPage(props: { users: [User, User] }) {
   const queryClient = useQueryClient();
@@ -45,11 +48,13 @@ export function RecurringExpensesPage(props: { users: [User, User] }) {
     <section className="stack stack-compact recurring-page" aria-label="Wydatki cykliczne">
       <h1 className="page-title">Wydatki cykliczne</h1>
       {cycleToEdit && (
-        <ExpenseDialog
-          target={{ mode: "edit-recurring", expense: cycleToEdit }}
-          users={props.users}
-          onClose={() => setCycleToEdit(null)}
-        />
+        <Suspense fallback={null}>
+          <ExpenseDialog
+            target={{ mode: "edit-recurring", expense: cycleToEdit }}
+            users={props.users}
+            onClose={() => setCycleToEdit(null)}
+          />
+        </Suspense>
       )}
       {cycles.isPending && <p className="status-message" role="status">Ładowanie cykli...</p>}
       {cycles.error && <p className="status-message status-error" role="alert">{cycles.error.message}</p>}

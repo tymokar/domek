@@ -1,9 +1,9 @@
 import { Button } from "@/client/components/Button";
 import { Card } from "@/client/components/Card";
-import { getSettlements, settlementTitle } from "@/client/features/settlements";
+import { getLatestSettlement, settlementTitle } from "@/client/features/settlements";
 import { setTheme } from "@/client/lib/theme";
-import type { User } from "@/shared/types";
-import { useQuery } from "@tanstack/react-query";
+import type { SettlementSummary, User } from "@/shared/types";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, History, LogOut, Moon, Sun } from "lucide-react";
 import { useId, useState } from "react";
 import { Link } from "react-router";
@@ -18,9 +18,12 @@ export function MorePage(props: {
   const [isDark, setIsDark] = useState(() =>
     document.documentElement.classList.contains("dark"),
   );
-  const settlements = useQuery({
-    queryKey: ["settlements"],
-    queryFn: getSettlements,
+  const queryClient = useQueryClient();
+  const cachedSettlements = queryClient.getQueryData<SettlementSummary[]>(["settlements"]);
+  const latestSettlementQuery = useQuery({
+    queryKey: ["settlements", "latest"],
+    queryFn: getLatestSettlement,
+    initialData: cachedSettlements ? (cachedSettlements[0] ?? null) : undefined,
     staleTime: 30_000,
   });
 
@@ -31,9 +34,9 @@ export function MorePage(props: {
   }
 
   let historySubtitle;
-  const latestSettlement = settlements.data?.[0];
+  const latestSettlement = latestSettlementQuery.data;
   if (latestSettlement) historySubtitle = `Ostatnie: ${settlementTitle(latestSettlement)}`;
-  else if (settlements.data) historySubtitle = "Brak przeszłych rozliczeń";
+  else if (latestSettlement === null) historySubtitle = "Brak przeszłych rozliczeń";
 
   return (
     <div className="stack">

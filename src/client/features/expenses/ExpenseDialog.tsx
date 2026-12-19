@@ -8,8 +8,7 @@ import { ReceiptText, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { toast } from "react-hot-toast";
 import { getCategories } from "../categories";
-import { getDashboard } from "../dashboard";
-import { createExpense, updateExpense } from "./api";
+import { createExpense, getExpense, updateExpense } from "./api";
 import { ExpenseSplit } from "./ExpenseSplit";
 import { getRecurringExpenses, updateRecurringExpense } from "./recurring-api";
 
@@ -46,9 +45,15 @@ function initialShares(expense: EditExpenseTarget["expense"] | null, [first, sec
 async function reloadExpense(target: EditExpenseTarget): Promise<EditExpenseTarget> {
   const id = target.expense.id;
   if (target.mode === "edit") {
-    const dashboard = await getDashboard();
-    const expense = dashboard.expenses.find(entry => entry.id === id);
-    if (expense) return { mode: "edit", expense };
+    try {
+      const expense = await getExpense(id);
+      return { mode: "edit", expense };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        throw new Error("Ten wydatek nie jest już dostępny do edycji.");
+      }
+      throw error;
+    }
   } else {
     const cycles = await getRecurringExpenses();
     const expense = cycles.find(entry => entry.id === id);
@@ -81,7 +86,11 @@ export function ExpenseDialog({ target: initialTarget, users, onClose }: {
   const [shares, setShares] = useState(() => initialShares(expense, users));
 
   const queryClient = useQueryClient();
-  const categories = useQuery({ queryKey: ["categories"], queryFn: getCategories });
+  const categories = useQuery({
+    queryKey: ["categories"],
+    queryFn: getCategories,
+    staleTime: Infinity,
+  });
   const categoriesUnavailable = !categories.data?.length;
 
   const save = useMutation({

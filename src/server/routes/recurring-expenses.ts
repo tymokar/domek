@@ -8,7 +8,7 @@ import {
 } from "../../shared/types";
 import { db } from "../db";
 import {
-  insertExpense,
+  insertExpenseRow,
   parseExpenseDate,
   parseExpenseDetails,
   parseExpenseObject,
@@ -20,6 +20,24 @@ import { broadcastDataChanged } from "../events";
 import { checkPendingSettlement } from "../settlement-lock";
 
 const MAX_OCCURRENCES_PER_BATCH = 120;
+
+let cachedNextSyncDate: string | null | undefined;
+let cachedHasPendingOccurrences: boolean | undefined;
+
+export function invalidateRecurringScheduleCache(): void {
+  cachedNextSyncDate = undefined;
+  cachedHasPendingOccurrences = undefined;
+}
+
+function refreshRecurringScheduleCache(): void {
+  const next = db.query<{ next_date: string }, []>(
+    "SELECT next_date FROM recurring_expenses WHERE active = 1 AND next_date IS NOT NULL ORDER BY next_date ASC LIMIT 1",
+  ).get();
+  cachedNextSyncDate = next?.next_date ?? null;
+  cachedHasPendingOccurrences = db.query(
+    "SELECT 1 FROM recurring_occurrences WHERE generated = 0 LIMIT 1",
+  ).get() !== null;
+}
 
 type RecurringRow = {
   category_id: number | null;
@@ -94,7 +112,7 @@ function generatePending(): boolean {
       shares = getShares(cycle.id);
       sharesByCycle.set(cycle.id, shares);
     }
-    const expenseId = insertExpense({
+    const expenseId = insertExpenseRow({
       category_id: cycle.category_id,
       paid_by: cycle.paid_by,
       amount_cents: cycle.amount_cents,
@@ -108,8 +126,16 @@ function generatePending(): boolean {
 }
 
 export function synchronizeRecurringExpenses(): void {
+  const today = recurringToday();
+  if (
+    cachedNextSyncDate !== undefined &&
+    cachedHasPendingOccurrences === false &&
+    (cachedNextSyncDate === null || cachedNextSyncDate > today)
+  ) {
+    return;
+  }
+
   const changed = db.transaction(() => {
-    const today = recurringToday();
     let remaining = MAX_OCCURRENCES_PER_BATCH;
     const cycles = db.query<RecurringRow, [string, number]>(
       "SELECT * FROM recurring_expenses WHERE active = 1 AND next_date <= ? ORDER BY next_date, id LIMIT ?",
@@ -123,9 +149,11 @@ export function synchronizeRecurringExpenses(): void {
       if (remaining === 0) break;
     }
     const changed = remaining < MAX_OCCURRENCES_PER_BATCH;
-    return generatePending() || changed;
-  })();
-  if (changed) broadcastDataChanged();
+    const generated = generatePending();
+    refreshRecurringScheduleCache();
+    return generated || changed;
+  }).immediate();
+  if (changed) broadcastDataChanged("expenses");
 }
 
 export function createRecurringExpense(expense: CreateExpenseRequest): void {
@@ -139,24 +167,58 @@ export function createRecurringExpense(expense: CreateExpenseRequest): void {
   insertRecurringExpenseShares(cycle.id, expense.shares);
   collectDue(cycle, recurringToday());
   generatePending();
+  invalidateRecurringScheduleCache();
 }
 
-function insertRecurringExpenseShares(id: number, shares: ExpenseDetails["shares"]): void {
-  for (const share of shares) {
-    db.query("INSERT INTO recurring_expense_shares (recurring_expense_id, user_id, amount_cents) VALUES (?, ?, ?)").run(id, share.user_id, share.amount_cents);
-  }
+function insertRecurringExpenseShares(id: number, [firstShare, secondShare]: ExpenseDetails["shares"]): void {
+  db.query(`
+    INSERT INTO recurring_expense_shares (recurring_expense_id, user_id, amount_cents)
+    VALUES (?, ?, ?), (?, ?, ?)
+  `).run(
+    id,
+    firstShare.user_id,
+    firstShare.amount_cents,
+    id,
+    secondShare.user_id,
+    secondShare.amount_cents,
+  );
 }
 
 export function getRecurringExpenses(): RecurringExpense[] {
   return db.transaction(() => {
     const rows = db.query<RecurringRow & { paid_by_name: string; pending_count: number; category_name: string | null }, []>(`
       SELECT r.*, u.name AS paid_by_name, c.name AS category_name,
-        (SELECT COUNT(*) FROM recurring_occurrences o WHERE o.recurring_expense_id = r.id AND o.generated = 0) AS pending_count
-      FROM recurring_expenses r JOIN users u ON u.id = r.paid_by
+        COALESCE(p.pending_count, 0) AS pending_count
+      FROM recurring_expenses r
+      JOIN users u ON u.id = r.paid_by
       LEFT JOIN categories c ON c.id = r.category_id
+      LEFT JOIN (
+        SELECT recurring_expense_id, COUNT(*) AS pending_count
+        FROM recurring_occurrences
+        WHERE generated = 0
+        GROUP BY recurring_expense_id
+      ) p ON p.recurring_expense_id = r.id
       ORDER BY r.active DESC, r.next_date IS NULL, r.next_date, r.id
     `).all();
-    return rows.map(row => ({ ...row, active: Boolean(row.active), shares: getShares(row.id) }));
+    if (rows.length === 0) return [];
+    const allShares = db.query<ExpenseShareAmount & { recurring_expense_id: number }, []>(
+      "SELECT recurring_expense_id, user_id, amount_cents FROM recurring_expense_shares ORDER BY recurring_expense_id, user_id",
+    ).all();
+    const sharesByCycle = new Map<number, ExpenseShareAmount[]>();
+    for (const share of allShares) {
+      const list = sharesByCycle.get(share.recurring_expense_id);
+      const entry = { user_id: share.user_id, amount_cents: share.amount_cents };
+      if (list) list.push(entry);
+      else sharesByCycle.set(share.recurring_expense_id, [entry]);
+    }
+    return rows.map((row) => {
+      const shares = sharesByCycle.get(row.id);
+      if (!shares || shares.length !== 2) {
+        throw new Error("Niepoprawny podział wydatku cyklicznego.");
+      }
+      const pair: ExpenseDetails["shares"] = [shares[0]!, shares[1]!];
+      return { ...row, active: Boolean(row.active), shares: pair };
+    });
   })();
 }
 
@@ -235,6 +297,7 @@ export function updateRecurringExpense(id: number, input: unknown): boolean {
       const nextDate = "next_date" in data ? parseExpenseDate(data.next_date) : undefined;
       editRecurringExpense(cycle, parseExpenseDetails(data), parseExpenseVersion(data.version), nextDate);
     }
+    invalidateRecurringScheduleCache();
     return true;
   }).immediate();
 }
@@ -242,6 +305,8 @@ export function updateRecurringExpense(id: number, input: unknown): boolean {
 export function deleteRecurringExpense(id: number): boolean {
   return db.transaction(() => {
     checkPendingSettlement();
-    return db.query("DELETE FROM recurring_expenses WHERE id = ?").run(id).changes > 0;
-  })();
+    const deleted = db.query("DELETE FROM recurring_expenses WHERE id = ?").run(id).changes > 0;
+    if (deleted) invalidateRecurringScheduleCache();
+    return deleted;
+  }).immediate();
 }

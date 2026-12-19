@@ -1,5 +1,10 @@
 import { api } from "@/client/lib/api";
-import type { CreateExpenseRequest, UpdateExpenseRequest } from "@/shared/types";
+import type { CreateExpenseRequest, ExpenseWithShares, UpdateExpenseRequest } from "@/shared/types";
+
+export async function getExpense(id: number): Promise<ExpenseWithShares> {
+  const response = await api(`/api/expenses/${id}`);
+  return response.json();
+}
 
 export async function createExpense(expense: CreateExpenseRequest): Promise<void> {
   await api("/api/expenses", {

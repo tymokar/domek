@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Trash2 } from "lucide-react";
 import type { ExpenseWithShares } from "@/shared/types";
 import { Button } from "@/client/components/Button";
@@ -11,19 +12,24 @@ const monthFormatter = new Intl.DateTimeFormat("pl-PL", {
   timeZone: "UTC",
 });
 
-export function ExpenseCard(props: {
+const monthNames: Record<string, string> = Object.fromEntries(
+  Array.from({ length: 12 }, (_, index) => {
+    const key = String(index + 1).padStart(2, "0");
+    return [key, monthFormatter.format(new Date(Date.UTC(2026, index, 1)))];
+  }),
+);
+
+export const ExpenseCard = memo(function ExpenseCard(props: {
   expense: ExpenseWithShares;
   currentUserId: number;
-  onEdit?: () => void;
+  onEdit?: (expense: ExpenseWithShares) => void;
   onRemove?: (id: number) => void;
   isPending?: boolean;
 }) {
-  const { onRemove } = props;
+  const { onEdit, onRemove } = props;
   const confirm = useConfirm();
-  const [year, , day] = props.expense.date.split("-");
-  const month = monthFormatter.format(
-    new Date(`${props.expense.date}T00:00:00Z`),
-  );
+  const [year, monthKey, day] = props.expense.date.split("-");
+  const month = (monthKey && monthNames[monthKey]) ?? monthKey ?? "";
 
   const share = props.expense.shares.find(
     (s) => s.user_id === props.currentUserId,
@@ -51,14 +57,14 @@ export function ExpenseCard(props: {
 
   return (
     <Card className="expense-card" data-read-only={!onRemove}>
-      {props.onEdit && (
+      {onEdit && (
         <button
           type="button"
           className="expense-edit"
           aria-label={`Edytuj wydatek: ${props.expense.title}`}
           aria-haspopup="dialog"
           disabled={props.isPending}
-          onClick={props.onEdit}
+          onClick={() => onEdit(props.expense)}
         />
       )}
       <time dateTime={props.expense.date} className="expense-date">
@@ -113,4 +119,4 @@ export function ExpenseCard(props: {
       )}
     </Card>
   );
-}
+});

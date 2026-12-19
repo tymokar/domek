@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ChevronDown, ReceiptText, Trash2 } from "lucide-react";
 import type { SettlementSummary } from "@/shared/types";
 import { Button } from "../components/Button";
@@ -7,13 +8,13 @@ import { currency } from "@/client/lib/currency";
 import { SettlementExpenses } from "./SettlementExpenses";
 import { settlementTitle } from "./settlements";
 
-export function SettlementCard(props: {
+export const SettlementCard = memo(function SettlementCard(props: {
   settlement: SettlementSummary;
   currentUserId: number;
   expanded: boolean;
   onRemove: (id: number) => void;
   isPending: boolean;
-  onToggle: () => void;
+  onToggle: (id: number) => void;
 }) {
   const { settlement, expanded, onToggle } = props;
   const title = settlementTitle(settlement);
@@ -61,7 +62,7 @@ export function SettlementCard(props: {
           variant="ghost"
           size="icon"
           className="settlement-toggle"
-          onClick={onToggle}
+          onClick={() => onToggle(settlement.id)}
           aria-expanded={expanded}
           aria-controls={`settlement-details-${settlement.id}`}
           aria-label={`${expanded ? "Ukryj" : "Pokaż"} szczegóły rozliczenia: ${title}`}
@@ -87,4 +88,4 @@ export function SettlementCard(props: {
       </div>
     </Card>
   );
-}
+});

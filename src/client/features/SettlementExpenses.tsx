@@ -10,6 +10,7 @@ export function SettlementExpenses(props: {
   const expensesQuery = useQuery({
     queryKey: ["settlement-expenses", props.settlementId],
     queryFn: () => getSettlementExpenses(props.settlementId),
+    staleTime: Infinity,
   });
 
   if (expensesQuery.isPending) {

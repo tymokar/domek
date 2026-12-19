@@ -42,6 +42,12 @@ export async function getSettlements(): Promise<SettlementSummary[]> {
   return response.json();
 }
 
+export async function getLatestSettlement(): Promise<SettlementSummary | null> {
+  const response = await api("/api/settlements?limit=1");
+  const list: SettlementSummary[] = await response.json();
+  return list[0] ?? null;
+}
+
 export async function getPendingSettlement(): Promise<Settlement | null> {
   const response = await api("/api/settlements/pending");
   return response.json();
