@@ -35,12 +35,33 @@ function toCents(value: string): number {
   return Math.round(Number(value) * 100);
 }
 
+function roundPercent(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function sharesFromPercent(totalCents: number, percent: number, index: 0 | 1 = 0): [string, string] {
+  const part = Math.round((totalCents * percent) / 100);
+  const rest = totalCents - part;
+  return index === 0 ? [String(part / 100), String(rest / 100)] : [String(rest / 100), String(part / 100)];
+}
+
+function percentagesFromShares(totalCents: number, firstCents: number): [string, string] {
+  if (totalCents <= 0) return ["50", "50"];
+  const first = roundPercent((firstCents / totalCents) * 100);
+  return [String(first), String(roundPercent(100 - first))];
+}
+
 function initialShares(expense: EditExpenseTarget["expense"] | null, [first, second]: [User, User]): [string, string] {
   const shareAmount = (user: User) => {
     const share = expense?.shares.find(entry => entry.user_id === user.id);
     return share ? String(share.amount_cents / 100) : "";
   };
   return [shareAmount(first), shareAmount(second)];
+}
+
+function initialPercentages(expense: EditExpenseTarget["expense"] | null, [first]: [User, User]): [string, string] {
+  const firstShare = expense?.shares.find(entry => entry.user_id === first.id);
+  return expense && firstShare ? percentagesFromShares(expense.amount_cents, firstShare.amount_cents) : ["50", "50"];
 }
 
 async function reloadExpense(target: EditExpenseTarget): Promise<EditExpenseTarget> {
@@ -79,6 +100,7 @@ export function ExpenseDialog({ target: initialTarget, users, onClose }: {
   const [amount, setAmount] = useState(expense ? String(expense.amount_cents / 100) : "");
   const [categoryId, setCategoryId] = useState(String(expense?.category_id ?? ""));
   const [shares, setShares] = useState(() => initialShares(expense, users));
+  const [percentages, setPercentages] = useState(() => initialPercentages(expense, users));
 
   const queryClient = useQueryClient();
   const categories = useQuery({ queryKey: ["categories"], queryFn: getCategories });
@@ -123,6 +145,7 @@ export function ExpenseDialog({ target: initialTarget, users, onClose }: {
       setAmount(String(latest.expense.amount_cents / 100));
       setCategoryId(String(latest.expense.category_id ?? ""));
       setShares(initialShares(latest.expense, users));
+      setPercentages(initialPercentages(latest.expense, users));
       save.reset();
     },
   });
@@ -140,16 +163,23 @@ export function ExpenseDialog({ target: initialTarget, users, onClose }: {
   }, [hasConflict, save.error]);
 
   function changeAmount(value: string) {
+    if (value === "") {
+      setAmount("");
+      setShares(["", ""]);
+      return;
+    }
     const total = toCents(value);
     if (!Number.isSafeInteger(total) || total < 0) return;
     setAmount(value);
-    const firstShare = Math.round(total / 2);
-    setShares(value === "" ? ["", ""] : [String(firstShare / 100), String((total - firstShare) / 100)]);
+    const firstPercent = percentages[0] === "" ? 50 : Number(percentages[0]);
+    if (percentages[0] === "") setPercentages(["50", "50"]);
+    setShares(sharesFromPercent(total, firstPercent));
   }
 
-  function changeShare(value: string, index: number) {
+  function changeShare(value: string, index: 0 | 1) {
     if (value === "") {
       setShares(["", ""]);
+      setPercentages(["", ""]);
       return;
     }
     const entered = toCents(value);
@@ -157,6 +187,25 @@ export function ExpenseDialog({ target: initialTarget, users, onClose }: {
     if (!Number.isSafeInteger(entered) || entered < 0 || entered > total) return;
     const remainder = String((total - entered) / 100);
     setShares(index === 0 ? [value, remainder] : [remainder, value]);
+    if (total > 0) setPercentages(percentagesFromShares(total, index === 0 ? entered : total - entered));
+  }
+
+  function changePercent(value: string, index: 0 | 1) {
+    if (value === "") {
+      setPercentages(["", ""]);
+      setShares(["", ""]);
+      return;
+    }
+    const entered = Number(value);
+    if (!Number.isFinite(entered) || entered < 0 || entered > 100) return;
+    const complement = String(roundPercent(100 - entered));
+    setPercentages(index === 0 ? [value, complement] : [complement, value]);
+    if (amount !== "") setShares(sharesFromPercent(toCents(amount), entered, index));
+  }
+
+  function applyPreset(first: number, second: number) {
+    setPercentages([String(first), String(second)]);
+    if (amount !== "") setShares(sharesFromPercent(toCents(amount), first));
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -292,7 +341,15 @@ export function ExpenseDialog({ target: initialTarget, users, onClose }: {
               </label>
             )}
           </div>
-          <ExpenseSplit users={users} shares={shares} onSplitChange={changeShare} />
+          <ExpenseSplit
+            users={users}
+            amountCents={amount === "" ? 0 : toCents(amount)}
+            shares={shares}
+            percentages={percentages}
+            onShareChange={changeShare}
+            onPercentChange={changePercent}
+            onPresetSelect={applyPreset}
+          />
           <div className="expense-modal-actions">
             <Button variant="secondary" onClick={() => dialog.current?.close()}>Anuluj</Button>
             <Button type="submit" disabled={save.isPending || categoriesUnavailable || hasConflict}>
