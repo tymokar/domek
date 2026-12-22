@@ -893,6 +893,36 @@
     gap: .75rem;
   }
 
+  .expense-split-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .375rem .5rem;
+  }
+
+  .expense-split-presets {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .expense-split-preset {
+    @apply rounded-md text-xs font-medium text-muted-foreground transition-colors;
+    min-width: 0;
+    min-height: 1.75rem;
+    padding-inline: .375rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .expense-split-preset:hover:not(:disabled) {
+    @apply text-foreground;
+  }
+
+  .expense-split-preset[aria-pressed="true"] {
+    @apply bg-card text-foreground shadow-sm;
+  }
+
   .expense-split {
     min-width: 0;
   }
@@ -901,8 +931,72 @@
     overflow-wrap: anywhere;
   }
 
-  .expense-split input {
+  .expense-split-dual {
+    @apply rounded-lg border border-input bg-background;
+    display: flex;
+    height: 3rem;
+    overflow: hidden;
+  }
+
+  .expense-split-dual:focus-within {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+
+  .expense-split-dual-amount,
+  .expense-split-dual-percent {
+    display: flex;
+    align-items: center;
+    gap: .25rem;
+    min-width: 0;
+    cursor: text;
+  }
+
+  .expense-split-dual-amount {
+    flex: 1 1 0;
+    padding-inline: .625rem;
+  }
+
+  .expense-split-dual-percent {
+    @apply border-l border-border;
+    flex: 0 0 4.75rem;
+    padding-inline: .5rem;
+  }
+
+  .expense-split-dual input {
+    @apply bg-transparent text-base text-foreground;
+    width: 100%;
+    min-width: 0;
+    outline: none;
     font-variant-numeric: tabular-nums;
+    -moz-appearance: textfield;
+  }
+
+  .expense-split-dual-percent input {
+    text-align: right;
+  }
+
+  .expense-split-dual input::-webkit-inner-spin-button,
+  .expense-split-dual input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .expense-split-unit {
+    @apply text-base text-muted-foreground;
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  @media (width < 30rem) {
+    .expense-split {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .expense-split-preset {
+      min-height: 2.25rem;
+    }
   }
 
   .expense-modal-field {
@@ -913,7 +1007,7 @@
   }
 
   .field-control,
-  .expense-modal-field input {
+  .expense-modal-field > input {
     @apply rounded-lg border border-input bg-background px-3 text-base text-foreground;
     -webkit-appearance: none;
     appearance: none;
@@ -929,7 +1023,7 @@
   }
 
   .field-control:focus-visible,
-  .expense-modal-field input:focus-visible {
+  .expense-modal-field > input:focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;
   }
 
